@@ -2,9 +2,11 @@
 
 Kodda so'rovlar bir xil yoziladi: o'rinbosar belgisi '?', qator esa r["ustun"] yoki r[0] ko'rinishida o'qiladi.
 """
-import sqlite3, threading
+import os, sqlite3, threading
 
 _pool = None
+_pool_pid = None
+_inherited = []  # ota jarayondan meros qolgan pullar (yopilmaydi: ulanishlari umumiy)
 _lock = threading.Lock()
 
 
@@ -22,9 +24,14 @@ def _row_factory(cursor):
 
 
 def _get_pool(url):
-    global _pool
+    global _pool, _pool_pid
     with _lock:
-        if _pool is None:
+        # gunicorn --preload (Render'da standart) jarayonni "fork" qiladi: pulning fon oqimlari
+        # yangi jarayonga o'tmaydi, shuning uchun har bir jarayon o'z pulini ochadi.
+        if _pool is None or _pool_pid != os.getpid():
+            if _pool is not None:
+                _inherited.append(_pool)
+            _pool_pid = os.getpid()
             from psycopg_pool import ConnectionPool
             _pool = ConnectionPool(
                 url, min_size=1, max_size=8, timeout=30, max_idle=300, open=True,

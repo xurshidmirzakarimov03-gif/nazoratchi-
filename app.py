@@ -1,5 +1,5 @@
 """Xodimlar davomati platformasi — Flask ilovasi."""
-import io, hmac, hashlib, socket, csv, time, os
+import io, hmac, hashlib, socket, csv, time, os, threading
 try:  # Windows sertifikat ombori (antivirus/tarmoq sertifikatlari bilan ishlashi uchun)
     import truststore; truststore.inject_into_ssl()
 except ImportError:
@@ -408,8 +408,21 @@ def start_bot():
         bot.start()
 
 
-if IS_PROD:  # gunicorn ostida (1 ta worker) bot shu yerda ishga tushadi
-    start_bot()
+_bot_pid = None
+_bot_lock = threading.Lock()
+
+
+@app.before_request
+def ensure_bot():
+    """Serverda botni so'rovlarga javob beradigan jarayonning o'zida ishga tushiradi.
+    Import paytida ishga tushirilmaydi: gunicorn --preload bilan oqim worker jarayoniga o'tmaydi.
+    Render /health ni darhol chaqiradi, shuning uchun bot server yoqilishi bilan ishlaydi."""
+    global _bot_pid
+    if IS_PROD and _bot_pid != os.getpid():
+        with _bot_lock:
+            if _bot_pid != os.getpid():
+                _bot_pid = os.getpid()
+                threading.Thread(target=start_bot, daemon=True).start()
 
 
 if __name__ == "__main__":
